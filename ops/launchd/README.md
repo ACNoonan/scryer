@@ -1,5 +1,13 @@
 # scryer launchd plists
 
+> **Shut down 2026-08-17 — top level is now empty.** The project was
+> wound down: all 30 jobs were booted out, both daemons stopped, and
+> every plist moved into `retired/`. `scryer deploy` still works but
+> now syncs nothing, because its glob only matches top level. The
+> descriptions below are the pre-shutdown layout, kept because they
+> explain what each sub-category means. See `retired/README.md` for
+> the shutdown record and how to bring a single job back.
+
 This directory is the unified **runtime configuration source-of-truth**
 for everything scheduled on the data-pipeline Mac. It has four
 sub-categories:

@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.soothsayer.forward-coverage</string>
+
+    <!--
+        Run the forward-coverage wrapper with a clean PATH so launchd's
+        minimal environment can find uv (~/.local/bin), git (/usr/bin), and
+        any homebrew-installed tools the wrapper or its children need.
+    -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>-l</string>
+        <string>/Users/adamnoonan/Documents/soothsayer/scripts/run_forward_coverage.sh</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/adamnoonan/Documents/soothsayer</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/Users/adamnoonan/.local/bin:/Users/adamnoonan/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>HOME</key>
+        <string>/Users/adamnoonan</string>
+    </dict>
+
+    <!--
+        Tuesday at 09:00 local time. macOS launchd weekday integers:
+        0 = Sun, 1 = Mon, 2 = Tue, ..., 6 = Sat.
+        Yahoo's equities_daily/v1 Monday cron lands ~14:30 UTC = ~07:30 PDT,
+        so 09:00 local gives a clean buffer before this runner reads scryer.
+        If the Mac is asleep at the scheduled time, launchd auto-runs the job
+        the next time the system wakes — exactly the recovery behavior we want.
+    -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Weekday</key>
+        <integer>2</integer>
+        <key>Hour</key>
+        <integer>9</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
+
+    <!-- Don't run on launchctl load. Only fire on the schedule above. -->
+    <key>RunAtLoad</key>
+    <false/>
+
+    <!--
+        launchd captures process stdout / stderr separately. The wrapper
+        also tee's everything to /tmp/soothsayer_forward_coverage.log for a
+        single chronological record.
+    -->
+    <key>StandardOutPath</key>
+    <string>/tmp/soothsayer_forward_coverage.stdout.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/soothsayer_forward_coverage.stderr.log</string>
+
+    <!--
+        If the runner ever crashes, we don't want launchd to immediately
+        re-spawn it. One try per scheduled fire is enough; the next Tuesday
+        will pick it up again.
+    -->
+    <key>KeepAlive</key>
+    <false/>
+    <key>ThrottleInterval</key>
+    <integer>60</integer>
+</dict>
+</plist>
