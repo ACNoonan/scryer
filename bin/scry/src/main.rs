@@ -31,6 +31,7 @@ mod dex_xstock_swaps_cmd;
 mod dexagg_cmd;
 mod dlmm_pool_state_cmd;
 mod drift_liquidations_cmd;
+mod earnings_v3_cmd;
 mod equities_cmd;
 mod equity_options_cmd;
 mod evm_cmd;
@@ -516,6 +517,10 @@ enum EquitiesTarget {
     /// v2 with session=unknown, filling only dates not already timed in
     /// v2. Run AFTER earnings-backfill + the earnings runner.
     EarningsMigrate(equities_cmd::EarningsMigrateArgs),
+    /// Build earnings.v3 from the v2 date history + EDGAR item-2.02
+    /// acceptance timestamps. Run AFTER `scry sec edgar8k`. Fixes the
+    /// v2 first-writer-wins shadowing and date-revision duplicates.
+    EarningsMigrateV3(earnings_v3_cmd::EarningsMigrateV3Args),
     /// Per-symbol corporate-action history (splits + dividends) from
     /// Yahoo's `chart` endpoint with `events=div|split`. Writes one
     /// yearly parquet per symbol under dataset/yahoo/corp_actions/v1/.
@@ -843,6 +848,7 @@ async fn main() -> Result<()> {
             EquitiesTarget::Earnings(a) => equities_cmd::run_earnings(a).await,
             EquitiesTarget::EarningsBackfill(a) => equities_cmd::run_earnings_backfill(a).await,
             EquitiesTarget::EarningsMigrate(a) => equities_cmd::run_earnings_migrate(a).await,
+            EquitiesTarget::EarningsMigrateV3(a) => earnings_v3_cmd::run(a).await,
             EquitiesTarget::CorpActions(a) => equities_cmd::run_corp_actions(a).await,
         },
         Command::Rss(c) => match c.target {

@@ -155,6 +155,7 @@ pub const KNOWN_V1_SCHEMAS: &[&str] = &[
     "yahoo_corp_actions.v1",
     "earnings.v1",
     "earnings.v2",
+    "earnings.v3",
     "backed.v1",
     "backed_nav_strikes.v1",
     "nasdaq_halts.v1",

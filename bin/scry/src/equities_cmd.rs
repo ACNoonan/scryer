@@ -635,7 +635,7 @@ pub async fn run_earnings_migrate(args: EarningsMigrateArgs) -> Result<()> {
 
 /// Enumerate the `year=YYYY` values present in a yearly+symbol-keyed
 /// partition directory (`.../symbol=X/year=YYYY.parquet`).
-fn read_partition_years(dir: &std::path::Path) -> std::io::Result<Vec<i32>> {
+pub(crate) fn read_partition_years(dir: &std::path::Path) -> std::io::Result<Vec<i32>> {
     let mut years = Vec::new();
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
