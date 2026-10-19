@@ -37,6 +37,14 @@
 # pending in `wishlist.md` ("M6 G1.b — futures/^VIX daily forward
 # poll") so the gap is tracked rather than silent.
 
+# 2026-10-19: ES=F, NQ=F, GC=F, ZN=F and ^VIX added. The exclusion above
+# was a Stooq limitation; the Yahoo chart source serves all five. The
+# Databento `cme-intraday-1m` poll stopped with the 2026-08-17 wind-down,
+# and soothsayer's panel prefers yahoo futures on overlap anyway (the
+# frozen artefact's training convention), so this keeps the weekend
+# forward tape alive without a paid feed. ^VIX here is a fallback;
+# panel.py prefers `cboe-indices` where both exist.
+
 id = "equities-daily"
 description = "Daily Yahoo /v8/finance/chart EOD OHLCV poll for the Soothsayer 10-symbol universe + BTC-USD (11 total). Forward-only; lookback=10d for cheap dedup-safe re-pulls. Source switched from Stooq → Yahoo 2026-06-25 after Stooq gated its free CSV behind a JS bot-challenge (silent stall from ~Jun 5). Yahoo needs no apikey; raw yfinance symbols. Futures + ^VIX still excluded — tracked separately in wishlist."
 schema_ids = ["yahoo.v1"]
@@ -45,7 +53,7 @@ schema_ids = ["yahoo.v1"]
 command = "scry"
 args = [
     "equities", "bars",
-    "--symbols", "SPY,QQQ,AAPL,GOOGL,NVDA,TSLA,HOOD,GLD,TLT,MSTR,BTC-USD",
+    "--symbols", "SPY,QQQ,AAPL,GOOGL,NVDA,TSLA,HOOD,GLD,TLT,MSTR,BTC-USD,ES=F,NQ=F,GC=F,ZN=F,^VIX",
     "--lookback-days", "10",
     "--source", "yahoo:chart:v8:runner",
 ]
