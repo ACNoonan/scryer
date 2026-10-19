@@ -215,3 +215,104 @@ async fn current_block(client: &reqwest::Client, cfg: &PollConfig) -> Result<u64
         .context("eth_blockNumber result not hex")?;
     Ok(n)
 }
+
+/// `scry evm chainlink-rounds` — walk Chainlink Data Feeds round
+/// history and write `oracle.chainlink_feeds.round.v2` rows.
+#[derive(Parser, Debug)]
+pub struct ChainlinkRoundsArgs {
+    /// Chain label. Only `robinhood` is wired today.
+    #[arg(long, default_value = "robinhood")]
+    chain: String,
+    /// Comma-separated feed proxy addresses (full length). Default: the
+    /// 35 Robinhood stock feeds plus USDG/USD.
+    #[arg(long, value_delimiter = ',')]
+    feeds: Vec<String>,
+    /// Walk back until the first round updated before now minus this
+    /// many hours. That round is kept, since it is the price in force at
+    /// the window start.
+    #[arg(long, default_value_t = 6)]
+    since_hours: i64,
+    /// Hard cap on rounds per feed per run.
+    #[arg(long, default_value_t = 5000)]
+    max_rounds: usize,
+    #[arg(long)]
+    rpc_url: Option<String>,
+    #[arg(long, default_value = scryer_fetch_evm::chainlink_feeds::SOURCE_LABEL)]
+    source: String,
+    #[arg(long, default_value_t = 100)]
+    rate_limit_ms: u64,
+    /// Print a per-feed summary and skip the parquet write.
+    #[arg(long, default_value_t = false)]
+    dry_run: bool,
+    #[arg(long, env = "SCRYER_DATASET", default_value_os_t = crate::dataset_default::default_dataset_root())]
+    dataset: PathBuf,
+    #[arg(long, default_value = venue::ORACLE_CHAINLINK_FEEDS)]
+    venue: String,
+}
+
+pub async fn run_chainlink_rounds(args: ChainlinkRoundsArgs) -> Result<()> {
+    use scryer_fetch_evm::chainlink_feeds::{self as cf};
+    use scryer_schema::oracle_chainlink_feeds_round::v2::{Row, SCHEMA_VERSION};
+
+    let (chain_id, default_rpc) = match args.chain.as_str() {
+        "robinhood" => (cf::ROBINHOOD_CHAIN_ID, cf::ROBINHOOD_PUBLIC_RPC),
+        other => anyhow::bail!("chain {other} not wired for chainlink-rounds; only `robinhood`"),
+    };
+    let feeds: Vec<String> = if args.feeds.is_empty() {
+        cf::robinhood_default_feeds().iter().map(|f| f.proxy.to_string()).collect()
+    } else {
+        args.feeds.clone()
+    };
+    let cfg = PollConfig {
+        rpc_url: args.rpc_url.clone().unwrap_or_else(|| default_rpc.to_string()),
+        source_label: args.source.clone(),
+        rate_limit_delay: Duration::from_millis(args.rate_limit_ms),
+        ..Default::default()
+    };
+    let client = reqwest::Client::builder()
+        .timeout(cfg.request_timeout)
+        .user_agent(cfg.user_agent.clone())
+        .build()
+        .context("building reqwest client")?;
+    let now = Utc::now();
+    let meta = Meta::new(SCHEMA_VERSION, now.timestamp(), &args.source);
+    let since = now.timestamp() - args.since_hours * 3600;
+
+    let ds = Dataset::new(&args.dataset);
+    let (mut added, mut deduped, mut failed) = (0usize, 0usize, 0usize);
+    for proxy in &feeds {
+        let rows: Vec<Row> = match cf::walk_rounds(&client, &cfg, &args.chain, chain_id, proxy, since, args.max_rounds, &meta).await {
+            Ok(r) => r,
+            Err(e) => {
+                // One bad feed must not sink the other 35.
+                tracing::warn!(feed = %proxy, error = %e, "chainlink-rounds: feed failed");
+                failed += 1;
+                continue;
+            }
+        };
+        let (first, last) = (rows.first(), rows.last());
+        println!(
+            "{:<22} {} rounds={} oldest={} latest={} last_price={}",
+            last.map(|r| r.feed_description.as_str()).unwrap_or("?"),
+            proxy.to_ascii_lowercase(),
+            rows.len(),
+            first.map(|r| r.updated_at).unwrap_or(0),
+            last.map(|r| r.updated_at).unwrap_or(0),
+            last.map(|r| r.price).unwrap_or(f64::NAN),
+        );
+        if args.dry_run || rows.is_empty() {
+            continue;
+        }
+        let key = proxy.to_ascii_lowercase();
+        let stats = ds
+            .write::<Row>(&args.venue, Some(&key), &rows)
+            .with_context(|| format!("Dataset::write chainlink_feeds round for {key}"))?;
+        added += stats.rows_added;
+        deduped += stats.rows_deduped;
+    }
+    println!("chainlink-rounds: feeds={} failed={failed} rows_added={added} rows_deduped={deduped}{}", feeds.len(), if args.dry_run { " [dry-run]" } else { "" });
+    if failed == feeds.len() {
+        anyhow::bail!("every feed failed");
+    }
+    Ok(())
+}

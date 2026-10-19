@@ -338,6 +338,10 @@ enum EvmTarget {
     /// matching event over `[from-block, to-block]` (or
     /// `--lookback-blocks` from current head).
     Liquidations(evm_cmd::LiquidationsArgs),
+    /// Chainlink Data Feeds round walker (`getRoundData`). Default:
+    /// the Robinhood Chain stock feeds plus USDG/USD. Writes
+    /// `oracle.chainlink_feeds.round.v2`.
+    ChainlinkRounds(evm_cmd::ChainlinkRoundsArgs),
 }
 
 #[derive(Subcommand, Debug)]
@@ -867,6 +871,7 @@ async fn main() -> Result<()> {
         },
         Command::Evm(c) => match c.target {
             EvmTarget::Liquidations(a) => evm_cmd::run_liquidations(a).await,
+            EvmTarget::ChainlinkRounds(a) => evm_cmd::run_chainlink_rounds(a).await,
         },
         Command::Databento(c) => match c.target {
             DatabentoTarget::Intraday1m(a) => databento_cmd::run_intraday(a).await,

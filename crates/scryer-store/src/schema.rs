@@ -31,7 +31,7 @@ use scryer_schema::{
     kamino_liquidation, kamino_obligation, kamino_obligation_position, kamino_reserve,
     kamino_scope, kraken_funding, loopscale_loan, loopscale_loan_collateral, mango_v4_liquidation,
     mango_v4_oracle_config, marginfi_liquidation, marginfi_reserve, nasdaq_halts,
-    nasdaq_halts_intraday, oracle_context, oracle_pyth_lazer_tape, oracle_soothsayer_v6_band_tape,
+    nasdaq_halts_intraday, oracle_chainlink_feeds_round, oracle_context, oracle_pyth_lazer_tape, oracle_soothsayer_v6_band_tape,
     pool_snapshot, pyth, pyth_poster_post, pyth_poster_tx, pyth_publisher, raydium_pool_metadata,
     redstone, single_stock_iv, solana_priority_fees, swap, trade, v5_tape, validator_client,
     workflow_run, workflow_run_summary, xstock_holders, yahoo, yahoo_corp_actions, FromArrowError,
@@ -1497,6 +1497,32 @@ impl DatasetSchema for workflow_run::v2::WorkflowRun {
     }
     fn from_record_batch(batch: &RecordBatch) -> Result<Vec<Self>, FromArrowError> {
         workflow_run::v2::from_record_batch(batch)
+    }
+}
+
+impl DatasetSchema for oracle_chainlink_feeds_round::v2::Row {
+    /// `dataset/oracle.chainlink_feeds/round/v2/feed={proxy}/year=Y/month=M.parquet`.
+    /// Partition by the lowercase feed proxy address (full length,
+    /// `/`-free); the human label lives in `feed_description`. Monthly
+    /// granularity: a 24/5 equity feed with a 0.5% deviation threshold
+    /// writes tens of rounds per trading day, so daily files would be
+    /// near-empty. Time key is `updated_at`, the on-chain round time.
+    const DATA_TYPE: &'static str = "round";
+    const SCHEMA_MAJOR: u32 = 2;
+    const PARTITION_KEY_PREFIX: Option<&'static str> = Some("feed");
+    const PARTITION_GRANULARITY: PartitionGranularity = PartitionGranularity::Monthly;
+
+    fn ts_unix_seconds(&self) -> i64 {
+        self.updated_at
+    }
+    fn dedup_key(&self) -> String {
+        self.dedup_key()
+    }
+    fn to_record_batch(rows: &[Self]) -> Result<RecordBatch, ArrowError> {
+        oracle_chainlink_feeds_round::v2::to_record_batch(rows)
+    }
+    fn from_record_batch(batch: &RecordBatch) -> Result<Vec<Self>, FromArrowError> {
+        oracle_chainlink_feeds_round::v2::from_record_batch(batch)
     }
 }
 

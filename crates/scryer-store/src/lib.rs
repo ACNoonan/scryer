@@ -161,6 +161,10 @@ pub mod venue {
     /// second cadence with Ed25519-signed payloads. Two surfaces, two
     /// venues, no co-mingling.
     pub const ORACLE_PYTH_LAZER: &str = "oracle.pyth_lazer";
+    /// Chainlink Data Feeds round history read on-chain via
+    /// `getRoundData` (schema `oracle.chainlink_feeds.round.v2`, added
+    /// 2026-10-19). Multi-chain: the `chain` column disambiguates.
+    pub const ORACLE_CHAINLINK_FEEDS: &str = "oracle.chainlink_feeds";
     /// v2-namespace venue for the hourly-partitioned bundle tape
     /// (`solana.jito.bundle_tape.v2`). Distinct from the v1 [`JITO`]
     /// venue, which keeps the frozen daily root — the two must never

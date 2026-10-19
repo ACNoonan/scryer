@@ -66,6 +66,7 @@ Compact index of locked architectural decisions. It keeps operational invariants
 | CLMM pool identity split out of pool state | 2026-07-26 | New `clmm_pool_registry.v1`, separate from `clmm_pool_state.v1` rather than added as columns to it. State is per-slot and must stay narrow — repeating two 44-char mints across 2.8M rows to carry immutable facts is the wrong shape. But omitting them entirely left the state tape unit-less and therefore unusable: without mint decimals, `liquidity` and `sqrt_price_x64` are raw integers no consumer can turn into a price. The registry is the join target that restores units. Kept as a **time series keyed `(pool, UTC day)`, not a static map**, because fee tier is governance-mutable (Whirlpool `set_fee_rate`; Raydium `trade_fee_rate` in a shared mutable `amm_config`) — consumers join as-of, never newest-row. Fee stored as parts-per-million unconverted, which is natively the same unit in both programs. Two RPC rounds because each program inlines half the fields and hides the other half; round 2 covers only the union of Whirlpool mints and Raydium configs. Anti-rule: do not fold these columns back into `clmm_pool_state.v1` — that would re-inflate the per-slot row for no gain and break the append-only guarantee. |
 | CEX stock-perp WebSocket BBO | 2026-07-25 | `cex.aggregate.stock_perp_bbo.v2` stores event-time + local-receive-time top-of-book updates from Kraken Futures, Bitget, and OKX. Sequence IDs are preserved where exposed; REST cohorts remain a separate schema. |
 | High-volume tape partition granularity | 2026-08-03 | Daily partitions >~500 MiB move to an hourly leaf; granularity is fixed per `v<n>` root and changes only at a namespace-migration boundary. |
+| Chainlink Data Feeds round walk | 2026-10-19 | `oracle.chainlink_feeds.round.v2` reads push-model feed history with `getRoundData` at `latest` (no archive node); one row per (chain_id, proxy, round_id); monthly partitions keyed `feed=<proxy>`. |
 
 ## Core Architecture
 
@@ -487,3 +488,14 @@ Add new decisions as short dated sections below this line. Keep old detail out o
     if its schema moved to hourly; `coverage_gap_detector.py` would survive, its
     `year=/month=/day=` regex being unanchored. Check both before moving any
     schema they do read.
+
+### Chainlink Data Feeds Round Walk — 2026-10-19
+
+- Schema `oracle.chainlink_feeds.round.v2`, venue `oracle.chainlink_feeds`, path `round/v2/feed=<lowercase proxy>/year=Y/month=M.parquet`. Dedup `chainlink_feeds:{chain_id}:{feed_proxy}:{round_id}`. Time key is the on-chain `updated_at`.
+- Fetch: `scry evm chainlink-rounds`, code in `scryer-fetch-evm::chainlink_feeds`. It reads `latestRoundData()` and steps `getRoundData(roundId − 1)` back to the first round older than the window start, which it keeps (the price in force at the start). It stops at a phase boundary (revert) or `--max-rounds`.
+- No archive node is needed: rounds live in aggregator storage, so `eth_call` at `latest` returns any past round. Robinhood's public RPC serves no historical state and this works against it. A round is immutable, so overlapping windows reproduce identical rows (Hard Rule 7).
+- Provider exception: like the existing Aave/Spark walker in the same crate, this calls a public RPC directly with fetcher-side retry, not through `scryer-proxy` (stopped since the 2026-08-17 wind-down). Route it through the proxy if the proxy returns.
+- Default feed set: Chainlink's directory (`feeds-robinhood-mainnet.json`, fetched 2026-10-19) lists 35 "Robinhood …" stock feeds, all `us_equities_24/5`, heartbeat 86400 s, threshold 0.5%, plus `USDG / USD`. The list is generated into code, never retyped.
+- Observed 2026-10-19 (why the dataset exists): the 24 h heartbeat pauses outside market hours. RHNVDA/USD went 53.6 h without a round, from Fri 2026-10-16 18:21 UTC to Mon 00:00 UTC. The Morpho stock/USDG oracles on Robinhood Chain (e.g. `0xed29d310cfa91778a5850538da28ed42234cb78c`) accept a stock price up to 349,200 s (97 h) old and a USDG price up to 90,000 s (25 h) old. That was measured with `eth_call` block-time overrides and a stubbed USDG feed; a stale-stub control reverted with `StaleQuote`. So those markets price collateral at Friday's last deviation print for the whole weekend.
+- Anti-rule: `[freshness] sla_secs` is 100 h because the feeds legitimately freeze each weekend. Do not tighten it to the hourly cadence.
+

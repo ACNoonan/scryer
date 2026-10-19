@@ -1,0 +1,44 @@
+# Hourly round walk over the Chainlink Data Feeds on Robinhood Chain:
+# the 35 stock-token feeds plus USDG/USD (the quote leg of the Morpho
+# stock/USDG oracles). Writes `oracle.chainlink_feeds.round.v2`.
+#
+# Why hourly with a 6h walk-back: a round is immutable once written, so
+# overlapping windows dedup to nothing, and 6h covers five missed fires.
+# Each feed walks back to the first round before the window start and
+# keeps it, so across a weekend every fire re-reads Friday's last round
+# and adds nothing — that frozen round is the point of the dataset.
+#
+# Public RPC (`rpc.mainnet.chain.robinhood.com`) has no historical
+# state, which the walk doesn't need: `getRoundData` at `latest` returns
+# any past round. No key, no proxy. ~36 feeds × ~5 calls ≈ 200 calls per
+# fire at 100ms pacing.
+
+id = "chainlink-feeds-robinhood"
+description = "Hourly Chainlink Data Feeds round walk on Robinhood Chain (35 stock-token feeds + USDG/USD) via public RPC getRoundData. Records the weekend freeze lending markets read."
+schema_ids = ["oracle.chainlink_feeds.round.v2"]
+
+[fetch]
+command = "scry"
+args = [
+    "evm", "chainlink-rounds",
+    "--chain", "robinhood",
+    "--since-hours", "6",
+    "--source", "rpc:getRoundData:runner",
+]
+
+[criticality]
+tier = "tier-2"
+owner = "@adam"
+consumer_impact = "Soothsayer outreach and weekend-gap analysis for Robinhood Chain lending markets: what the stock feeds printed from Friday's last update to Sunday's resume. Stale = a missing weekend can be re-walked later, since rounds stay on-chain."
+
+[freshness]
+# 100h ceiling. The feeds themselves stop for ~54h each weekend and
+# longer over market holidays, so a tighter SLA would alert every
+# Saturday on correct behaviour.
+sla_secs = 360000
+
+[budget]
+max_requests_per_run = 1000
+
+[workflow]
+sensor = "interval(3600s)"

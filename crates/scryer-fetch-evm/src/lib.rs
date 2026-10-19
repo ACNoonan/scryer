@@ -35,6 +35,8 @@
 //! topic0 = `keccak256("LiquidationCall(address,address,address,uint256,uint256,address,bool)")`
 //!        = `0xe413a321e8681d831f4dbccbca790d2952b56f977908e45be37335533e005286`
 
+pub mod chainlink_feeds;
+
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -456,7 +458,7 @@ fn u256_hex_is_nonzero(hex: &str) -> bool {
     hex.chars().any(|c| c != '0')
 }
 
-fn body_head(s: &str) -> String {
+pub(crate) fn body_head(s: &str) -> String {
     s.chars().take(256).collect()
 }
 

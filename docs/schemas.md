@@ -1167,6 +1167,36 @@ v10, then v11 reorders entirely (mid/bid/ask + market_status as a
 
 ---
 
+## oracle.chainlink_feeds.round.v2
+
+**Status.** locked — methodology "Chainlink Data Feeds Round Walk — 2026-10-19". Code shipped 2026-10-19.
+
+One row per push-model Chainlink feed round (`AggregatorV3Interface.getRoundData`).
+
+```
+chain                 string   // "robinhood"
+chain_id              u64      // 4663
+feed_proxy            string   // lowercase 0x proxy address, full length
+feed_description      string   // on-chain description(), e.g. "RHNVDA / USD"
+decimals              u32
+phase_id              u32      // round_id >> 64
+aggregator_round_id   u64      // round_id & (2^64 − 1)
+round_id              string   // full 80-bit id, decimal
+answer_raw            string   // int256 answer, decimal, exact
+price                 f64      // answer_raw / 10^decimals
+started_at            i64      // unix s
+updated_at            i64      // unix s; what consumer staleness checks compare
+answered_in_round     string   // decimal
+```
+
+**Dedup.** `chainlink_feeds:{chain_id}:{feed_proxy}:{round_id}`.
+
+**Path.** `oracle.chainlink_feeds/round/v2/feed={feed_proxy}/year=Y/month=M.parquet`, time key `updated_at`.
+
+**CLI.** `scry evm chainlink-rounds [--chain robinhood] [--feeds 0x…,0x…] [--since-hours 6] [--dry-run]`. Manifest `ops/sources/chainlink-feeds-robinhood.toml`, hourly.
+
+---
+
 ## chainlink_streams_tape.v1 — RETRACTED
 
 **Status.** retracted 2026-04-29. Source verification confirmed

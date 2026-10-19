@@ -231,6 +231,7 @@ pub const KNOWN_V2_SCHEMAS: &[SchemaId] = &[
     SchemaId::new_static(Domain::Volatility, "yahoo", "single_stock_iv", 2),
     SchemaId::new_static(Domain::Oracle, "soothsayer_v6", "band_tape", 2),
     SchemaId::new_static(Domain::Oracle, "pyth_lazer", "tape", 2),
+    SchemaId::new_static(Domain::Oracle, "chainlink_feeds", "round", 2),
     SchemaId::new_static(Domain::Cex, "aggregate", "stock_perp_bbo", 2),
     SchemaId::new_static(Domain::Solana, "jupiter", "route_quote", 2),
     SchemaId::new_static(Domain::Solana, "jito", "bundle_tape", 2),

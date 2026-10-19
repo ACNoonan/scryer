@@ -66,6 +66,7 @@ pub mod marginfi_reserve;
 pub mod meta;
 pub mod nasdaq_halts;
 pub mod nasdaq_halts_intraday;
+pub mod oracle_chainlink_feeds_round;
 pub mod oracle_context;
 pub mod oracle_pyth_lazer_tape;
 pub mod oracle_soothsayer_v6_band_tape;
