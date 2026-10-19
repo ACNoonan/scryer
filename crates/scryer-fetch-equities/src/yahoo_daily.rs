@@ -120,7 +120,12 @@ pub async fn fetch_bars(
                 Err(_) => Err(last_err.take().unwrap()),
             };
         }
-        return parse_daily_chart_body(&text, symbol, meta);
+        let rows = parse_daily_chart_body(&text, symbol, meta)?;
+        let now_unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(i64::MAX);
+        return Ok(drop_unsettled_bars(&text, rows, now_unix));
     }
     Err(last_err.unwrap_or_else(|| {
         FetchError::UpstreamError(format!("yahoo daily retries exhausted for {symbol}"))
@@ -238,6 +243,43 @@ fn arr<'a>(quote: &'a serde_json::Value, key: &str) -> Result<&'a Vec<serde_json
         .ok_or_else(|| FetchError::MalformedBody(format!("missing quote.{key}")))
 }
 
+/// Grace after `currentTradingPeriod.regular.end` before the session's
+/// bar counts as settled (closing-auction prints, Yahoo publish lag).
+pub const SETTLE_GRACE_SECS: i64 = 900;
+
+/// Drop bars that belong to a session still in progress at `now_unix`.
+///
+/// Yahoo returns the forming bar for today's session with a running
+/// "close". The store keeps the first row it sees for a `(symbol, ts)`
+/// key, so a fire that lands mid-session would freeze a wrong close for
+/// good — the failure that hit a manual backfill on 2026-10-19. A bar is
+/// unsettled when its open instant is at or after
+/// `meta.currentTradingPeriod.regular.start` and `now_unix` is before
+/// that period's `end` plus [`SETTLE_GRACE_SECS`]. The period covers the
+/// exchange session per asset class (US equities 13:30–20:00Z, futures
+/// the ET calendar day, BTC-USD the UTC day). With no period in the
+/// response, rows pass through unchanged.
+pub fn drop_unsettled_bars(body: &str, rows: Vec<Bar>, now_unix: i64) -> Vec<Bar> {
+    let Some((start, end, gmtoffset)) = current_regular_period(body) else {
+        return rows;
+    };
+    if now_unix >= end.saturating_add(SETTLE_GRACE_SECS) {
+        return rows;
+    }
+    let unsettled_from = unix_to_date32(start, gmtoffset);
+    rows.into_iter().filter(|b| b.ts < unsettled_from).collect()
+}
+
+fn current_regular_period(body: &str) -> Option<(i64, i64, i64)> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let meta = v.get("chart")?.get("result")?.as_array()?.first()?.get("meta")?;
+    let regular = meta.get("currentTradingPeriod")?.get("regular")?;
+    let start = regular.get("start")?.as_i64()?;
+    let end = regular.get("end")?.as_i64()?;
+    let gmtoffset = meta.get("gmtoffset").and_then(|g| g.as_i64()).unwrap_or(0);
+    Some((start, end, gmtoffset))
+}
+
 /// Shift a unix-seconds open instant by the exchange offset and floor
 /// to days-since-epoch (arrow `Date32`).
 fn unix_to_date32(ts_unix: i64, gmtoffset_secs: i64) -> i32 {
@@ -345,5 +387,67 @@ mod tests {
           "code":"Not Found","description":"No data found, symbol may be delisted"}}}"#;
         let err = parse_daily_chart_body(body, "BAD", &meta()).unwrap_err();
         assert!(matches!(err, FetchError::UpstreamError(_)));
+    }
+
+    fn two_bar_body(ts: [i64; 2], gmtoffset: i64, period: Option<(i64, i64)>) -> String {
+        let period = match period {
+            Some((start, end)) => format!(
+                r#","currentTradingPeriod":{{"regular":{{"start":{start},"end":{end},"gmtoffset":{gmtoffset}}}}}"#
+            ),
+            None => String::new(),
+        };
+        format!(
+            r#"{{"chart":{{"result":[{{
+              "meta":{{"symbol":"X","gmtoffset":{gmtoffset}{period}}},
+              "timestamp":[{}, {}],
+              "indicators":{{"quote":[{{
+                "open":[100.0, 101.0],"high":[101.0, 102.0],"low":[99.0, 100.5],
+                "close":[100.5, 101.5],"volume":[1000, 2000]
+              }}]}}
+            }}],"error":null}}}}"#,
+            ts[0], ts[1]
+        )
+    }
+
+    // US equity: 2025-05-26 and 2025-05-27 bars at 13:30Z; the 05-27
+    // session runs 13:30Z (1748352600) to 20:00Z (1748376000).
+    const EQ_TS: [i64; 2] = [1748266200, 1748352600];
+    const EQ_PERIOD: (i64, i64) = (1748352600, 1748376000);
+
+    fn settled(body: &str, now: i64) -> Vec<Bar> {
+        let rows = parse_daily_chart_body(body, "X", &meta()).expect("parse");
+        drop_unsettled_bars(body, rows, now)
+    }
+
+    #[test]
+    fn mid_session_bar_is_dropped() {
+        let body = two_bar_body(EQ_TS, -14400, Some(EQ_PERIOD));
+        let bars = settled(&body, 1748360000);
+        assert_eq!(bars.len(), 1);
+        assert_eq!(bars[0].ts, 20234);
+    }
+
+    #[test]
+    fn bar_is_kept_once_grace_has_passed() {
+        let body = two_bar_body(EQ_TS, -14400, Some(EQ_PERIOD));
+        assert_eq!(settled(&body, EQ_PERIOD.1 + SETTLE_GRACE_SECS - 1).len(), 1);
+        assert_eq!(settled(&body, EQ_PERIOD.1 + SETTLE_GRACE_SECS).len(), 2);
+    }
+
+    #[test]
+    fn futures_bar_waits_for_the_et_calendar_day() {
+        // ES=F stamps bars at 04:00Z (ET midnight) and Yahoo's regular
+        // period is the whole ET day, so a 22:00Z fire leaves today's
+        // bar for the next fire.
+        let body = two_bar_body([1748232000, 1748318400], -14400, Some((1748318400, 1748404740)));
+        let bars = settled(&body, 1748383200);
+        assert_eq!(bars.len(), 1);
+        assert_eq!(bars[0].ts, 20234);
+    }
+
+    #[test]
+    fn missing_period_passes_rows_through() {
+        let body = two_bar_body(EQ_TS, -14400, None);
+        assert_eq!(settled(&body, 1748360000).len(), 2);
     }
 }
