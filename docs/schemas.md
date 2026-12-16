@@ -3013,3 +3013,227 @@ debugging.
 `scry solana soothsayer-band-tape [--symbols SPY,...] [--program-id ...] [--profile-codes 1,2] [--source LABEL]`.
 Single-tick fire — schedule via the multi-manifest `runner-tick`
 plist at 60s cadence. Manifest: `ops/sources/soothsayer-band-tape.toml`.
+
+---
+
+# Prediction markets
+
+Methodology lock: "Prediction-Market Data — 2026-12-16" in
+`methodology_log.md` (new domain `prediction_market`). Wishlist 62 (Becker
+import) and 63 (Gamma events).
+
+**Becker import, common to the five `becker` schemas below.** Source is the
+`Jon-Becker/prediction-market-analysis` (MIT) snapshot `data.tar.zst`,
+last-modified 2026-02-05, 36,020,641,508 bytes. `_source =
+import:becker:20260205`. `_fetched_at` is the raw member's file mtime (Becker's
+write time, preserved by tar). Becker's own `_fetched_at` is kept as
+`upstream_fetched_at`, `Timestamp(µs, UTC)`. Becker stores it tz-naive; it
+matches UTC by inspection (Polymarket markets: latest `created_at` 22:25 UTC,
+`_fetched_at` 22:24–22:32). Timestamps are Arrow `Timestamp(Microsecond, "UTC")`
+unless noted. CLI: `scry import becker-<table> --input DIR_OR_FILE...`, which
+reads every `*.parquet` under a directory and skips macOS `._*` AppleDouble
+members. Extraction: `ops/scripts/becker-extract.sh <table>`.
+
+**Upstream doc vs parquet, checked 2026-12-16** (upstream `docs/SCHEMAS.md` at
+HEAD vs the parquet files):
+
+- Polymarket markets carry two undocumented columns: `clob_token_ids` (JSON
+  string) and `market_maker_address`.
+- Polymarket trades carry an undocumented `timestamp` column, all-null
+  (`INT32`/`NullType`), and `maker_asset_id` / `taker_asset_id` are strings,
+  not the documented `int` (uint256 values do not fit any int type).
+- Polymarket trades' `transaction_hash` and `order_hash` have no `0x` prefix;
+  `maker` / `taker` are EIP-55 mixed case. Kept verbatim.
+- Becker block times are interpolated (every 100th block sampled, the rest
+  linear). See `prediction_market.polymarket.block.v2`.
+- Kalshi tables were not yet extractable on 2026-12-16 (download in
+  progress); the Kalshi readers accept every plausible encoding of the
+  documented columns (see below) and this list is updated on first import.
+
+## prediction_market.kalshi.market.v2
+
+**Status.** code-shipped 2026-12-16, data-pending. Wishlist 62.
+
+**Path.** `prediction_market.kalshi/market/v2/year=Y/month=M.parquet`. Time key
+`created_time`, falling back to `upstream_fetched_at` when null.
+
+```
+ticker               string
+event_ticker         string
+market_type          string            // typically "binary"
+title                string
+yes_sub_title        string
+no_sub_title         string
+status               string            // open | closed | finalized | ...
+yes_bid              i64?   cents
+yes_ask              i64?   cents
+no_bid               i64?   cents
+no_ask               i64?   cents
+last_price           i64?   cents
+volume               i64?   contracts
+volume_24h           i64?   contracts
+open_interest        i64?   contracts
+result               string?           // yes | no | "" (unresolved)
+created_time         ts?
+open_time            ts?
+close_time           ts?
+upstream_fetched_at  ts
+```
+
+**Dedup.** `_dedup_key = ticker`.
+
+**Reader tolerance.** Integer columns accept Int64/Int32/Float64 (pandas
+turns nullable ints into float); time columns accept any Arrow timestamp unit,
+tz-aware or naive (naive treated as UTC), or an ISO-8601 string.
+
+## prediction_market.kalshi.trade.v2
+
+**Status.** code-shipped 2026-12-16, data-pending. Wishlist 62. Expected ~65M
+rows (Becker paper / 2602.19520: 64.7M).
+
+**Path.** `prediction_market.kalshi/trade/v2/year=Y/month=M/day=D.parquet`. Time
+key `created_time`.
+
+```
+trade_id             string
+ticker               string
+count                i64    contracts
+yes_price            i64    cents
+no_price             i64    cents (100 - yes_price)
+taker_side           string            // yes | no
+created_time         ts
+upstream_fetched_at  ts
+```
+
+**Dedup.** `_dedup_key = trade_id`.
+
+## prediction_market.polymarket.market.v2
+
+**Status.** code-shipped 2026-12-16, data-pending. Wishlist 62. The raw table
+already staged holds 408,863 rows (41 files, ids unique).
+
+**Path.** `prediction_market.polymarket/market/v2/year=Y/month=M.parquet`. Time
+key `created_at`, falling back to `upstream_fetched_at` (40,439 rows have null
+`created_at`; they land in `year=2026/month=02`).
+
+```
+id                   string            // Gamma market id
+condition_id         string?           // 0x-hex
+question             string?
+slug                 string?
+outcomes             string?           // JSON list, verbatim
+outcome_prices       string?           // JSON list, verbatim
+clob_token_ids       string?           // JSON list of uint256 decimal strings, verbatim
+volume               f64?   USD
+liquidity            f64?   USD
+active               bool?
+closed               bool?
+end_date             ts?
+created_at           ts?
+market_maker_address string?           // FPMM address for legacy markets
+upstream_fetched_at  ts
+```
+
+**Dedup.** `_dedup_key = id`.
+
+## prediction_market.polymarket.order_filled.v2
+
+**Status.** code-shipped 2026-12-16, data-pending. Wishlist 62. Expected ~290M
+rows. One row per `OrderFilled` event from the CTF Exchange or NegRisk CTF
+Exchange on Polygon.
+
+**Path.** `prediction_market.polymarket/order_filled/v2/year=Y/month=M/day=D.parquet`.
+Time key `block_timestamp`.
+
+```
+block_number         i64
+block_timestamp      ts                // joined from prediction_market.polymarket.block.v2 (interpolated)
+transaction_hash     string            // 64 hex chars, no 0x, verbatim
+log_index            i64
+order_hash           string            // no 0x, verbatim
+maker                string            // EIP-55 address
+taker                string
+maker_asset_id       string            // uint256 decimal; "0" = USDC
+taker_asset_id       string            // uint256 decimal; "0" = USDC
+maker_amount         i64    6 decimals
+taker_amount         i64    6 decimals
+fee                  i64    6 decimals
+contract             string            // upstream `_contract`: "CTF Exchange" | "NegRisk CTF Exchange"
+upstream_timestamp   i64?              // upstream `timestamp`, all-null in observed files
+upstream_fetched_at  ts
+```
+
+**Dedup.** `_dedup_key = "{transaction_hash}:{log_index}"`.
+
+**Import precondition.** Blocks must be imported first. The importer loads
+the block→time map from the canonical `block` table and fails on the first fill
+whose block is missing, naming it. Reading a fill's price: if
+`maker_asset_id == "0"` the maker paid USDC, so price = `maker_amount /
+taker_amount`; otherwise price = `taker_amount / maker_amount` (both sides are 6
+decimals). Each match emits one fill per maker order plus one for the taker
+order, so naive volume sums double-count (inference from the CTF Exchange
+contract; check before relying on it).
+
+## prediction_market.polymarket.block.v2
+
+**Status.** code-shipped 2026-12-16, data-pending. Wishlist 62.
+
+**Path.** `prediction_market.polymarket/block/v2/year=Y/month=M/day=D.parquet`.
+Time key `timestamp`.
+
+```
+block_number         i64
+timestamp            ts                // parsed from upstream ISO string "%Y-%m-%dT%H:%M:%SZ"
+upstream_fetched_at  ts?               // upstream table has no _fetched_at; null unless present
+```
+
+**Dedup.** `_dedup_key = block_number`.
+
+**Caveat.** Becker's `blocks.py` fetches every 100th block's timestamp from
+Polygon RPC and fills the blocks between by integer linear interpolation.
+Accuracy is a few seconds, not header-exact. On a first run it starts 1M
+blocks below the chain head, so coverage of early Polymarket history depends
+on how Becker ran it (inference from the code; check the min block on
+import).
+
+## prediction_market.polymarket.event_market.v2
+
+**Status.** code-shipped 2026-12-16 (see phase log for data). Wishlist 63.
+
+**Source.** `GET https://gamma-api.polymarket.com/events/keyset?limit=100&closed={true|false}[&after_cursor=…]`,
+public, gzip-only responses. `_source = gamma:events_keyset`. `_fetched_at` =
+sweep start (unix seconds). Fetcher: `scryer-fetch-polymarket::gamma`. CLI:
+`scry polymarket gamma-events [--closed true|false|both]`.
+
+**Path.** `prediction_market.polymarket/event_market/v2/year=Y/month=M.parquet`.
+Time key `event_created_at`, falling back to `event_start_date`, then the
+sweep time.
+
+```
+event_id                 string
+event_slug               string?
+event_title              string?
+event_ticker             string?
+neg_risk                 bool?          // event negRisk
+enable_neg_risk          bool?
+neg_risk_augmented       bool?
+neg_risk_market_id       string?        // event negRiskMarketID (0x-hex), often absent on newer events
+event_start_date         ts?
+event_end_date           ts?
+event_created_at         ts?
+event_closed             bool?          // as of first sweep that saw the pair
+market_id                string         // joins prediction_market.polymarket.market.v2.id
+market_slug              string?
+condition_id             string?
+question_id              string?        // market questionID
+clob_token_ids           string?        // JSON list, verbatim
+outcomes                 string?        // JSON list, verbatim
+group_item_title         string?        // bracket label within a negRisk event
+market_neg_risk          bool?
+market_neg_risk_market_id string?
+neg_risk_request_id      string?
+neg_risk_other           bool?          // placeholder "Other" outcome in augmented negRisk events
+market_closed            bool?          // as of first sweep that saw the pair
+```
+
+**Dedup.** `_dedup_key = "{event_id}:{market_id}"`.

@@ -67,6 +67,7 @@ Compact index of locked architectural decisions. It keeps operational invariants
 | CEX stock-perp WebSocket BBO | 2026-07-25 | `cex.aggregate.stock_perp_bbo.v2` stores event-time + local-receive-time top-of-book updates from Kraken Futures, Bitget, and OKX. Sequence IDs are preserved where exposed; REST cohorts remain a separate schema. |
 | High-volume tape partition granularity | 2026-08-03 | Daily partitions >~500 MiB move to an hourly leaf; granularity is fixed per `v<n>` root and changes only at a namespace-migration boundary. |
 | Chainlink Data Feeds round walk | 2026-10-19 | `oracle.chainlink_feeds.round.v2` reads push-model feed history with `getRoundData` at `latest` (no archive node); one row per (chain_id, proxy, round_id); monthly partitions keyed `feed=<proxy>`. |
+| Prediction-market domain + Becker import + Gamma events | 2026-12-16 | New closed-enum domain `prediction_market`. Becker snapshot (`Jon-Becker/prediction-market-analysis`, 2026-02-05) imports into five `prediction_market.{kalshi,polymarket}.*.v2` schemas with `_source=import:becker:20260205` and upstream `_fetched_at` kept as `upstream_fetched_at`; Gamma `/events/keyset` sweep lands `prediction_market.polymarket.event_market.v2`. Trades partition daily, reference tables monthly. |
 
 ## Core Architecture
 
@@ -249,6 +250,7 @@ Locked window: `[2025-11-01T00:00:00Z, 2026-05-01T00:00:00Z)`. Use for comparato
 
 - Format: `<domain>.<source>.<record_type>.v<n>`.
 - Domains are closed until relocked: `solana`, `evm`, `cex`, `dex_agg`, `oracle`, `equity`, `macro`, `news`, `tradfi_deriv`, `volatility`, `internal`.
+- Relocked 2026-12-16: `prediction_market` added (see "Prediction-Market Data — 2026-12-16").
 - Source is provider/protocol/venue or reserved `aggregate` for cross-source panels.
 - Record type uses controlled vocabulary extended in `docs/schemas.md`.
 - v1 remains shipped; v2 migrates in parallel namespace.
@@ -499,3 +501,77 @@ Add new decisions as short dated sections below this line. Keep old detail out o
 - Observed 2026-10-19 (why the dataset exists): the 24 h heartbeat pauses outside market hours. RHNVDA/USD went 53.6 h without a round, from Fri 2026-10-16 18:21 UTC to Mon 00:00 UTC. The Morpho stock/USDG oracles on Robinhood Chain (e.g. `0xed29d310cfa91778a5850538da28ed42234cb78c`) accept a stock price up to 349,200 s (97 h) old and a USDG price up to 90,000 s (25 h) old. That was measured with `eth_call` block-time overrides and a stubbed USDG feed; a stale-stub control reverted with `StaleQuote`. So those markets price collateral at Friday's last deviation print for the whole weekend.
 - Anti-rule: `[freshness] sla_secs` is 100 h because the feeds legitimately freeze each weekend. Do not tighten it to the hourly cadence.
 
+### Prediction-Market Data — 2026-12-16 (wishlist 62, 63)
+
+- **New domain `prediction_market`.** Relocks the closed domain enum. Kalshi
+  and Polymarket rows are neither `cex` (no perp/spot book semantics, binary
+  contracts settling to 0/1) nor `evm` (Kalshi is off-chain; Polymarket's
+  useful unit is the market, not the chain). Sources: `kalshi`, `polymarket`.
+  Venues passed to `Dataset::write`: `prediction_market.kalshi`,
+  `prediction_market.polymarket`. New schemas start at `v2` (v2 namespace
+  precedent: `oracle.chainlink_feeds.round.v2`). This supersedes the
+  `kalshi_market.v1` / `polymarket_market.v1` / `polymarket_gamma_events.v1`
+  names sketched in wishlist 62/63.
+- **Becker import (item 62).** Source: `Jon-Becker/prediction-market-analysis`
+  (MIT) `data.tar.zst`, last-modified 2026-02-05, 36,020,641,508 bytes, staged
+  under `~/Library/Application Support/scryer/import-staging/becker-20260205/`.
+  This is a third-party snapshot, not an upstream API: it enters through
+  `scry import becker-*` (legacy-parquet importer pattern in
+  `scryer-store::import`), never through a fetcher, and no code from the
+  snapshot is executed. Five schemas:
+  `prediction_market.kalshi.market.v2`, `prediction_market.kalshi.trade.v2`,
+  `prediction_market.polymarket.market.v2`,
+  `prediction_market.polymarket.order_filled.v2`,
+  `prediction_market.polymarket.block.v2`. Legacy FPMM trades are not imported
+  (no consumer yet; needs pre-2022 block times the blocks table may not cover).
+- **Audit columns.** `_source = import:becker:20260205`. `_fetched_at` = the
+  extracted member's file mtime (tar preserves Becker's write time), per the
+  import convention, so re-imports are byte-stable (Hard Rule 7). Becker's own
+  `_fetched_at` (tz-naive nanoseconds, UTC by inspection) is kept verbatim as
+  `upstream_fetched_at` (`Timestamp(µs, UTC)`); it is when Becker hit the API,
+  which is the as-of time of every mutable market field.
+- **Dedup keys** are the bare upstream identifiers (no prefix: the trade tapes
+  carry ~355M rows and the key column is stored per row): Kalshi market
+  `ticker`; Kalshi trade `trade_id`; Polymarket market `id`; order fill
+  `{transaction_hash}:{log_index}`; block `block_number`.
+- **Partitioning.** Trade tapes are daily (the default layout): Kalshi trades
+  by `created_time`, Polymarket fills by `block_timestamp`. ~65M and ~290M rows
+  over ~4.5 years put the busiest days at a few hundred MiB, under the 500 MiB
+  hourly trigger. Blocks are daily by block time. Reference tables (markets,
+  Gamma event→market) are monthly by creation time, falling back to the
+  snapshot time when creation time is null (Polymarket: 40,439 of 408,863
+  markets have null `created_at`). All paths are listed in `docs/schemas.md`.
+- **Polymarket fills carry no timestamp upstream** (`timestamp` column is
+  all-null; checked 2026-12-16 on `trades_144750000_144760000.parquet`). The
+  importer joins `block_number` against the already-imported
+  `prediction_market.polymarket.block.v2` and **fails** on any fill whose block
+  is absent rather than dropping or guessing it. So blocks import first.
+- **Becker block times are interpolated.** Upstream `blocks.py` samples every
+  100th block via RPC and fills the rest linearly (`ts_a + Δts·offset //
+  Δblock`). Treat `block_timestamp` as accurate to a few seconds, not as the
+  chain's header time. Joins at sub-10s resolution need real block headers
+  from an EVM fetcher.
+- **Large integers.** CTF asset ids are uint256 decimal strings and stay
+  strings. Amounts (`maker_amount`, `taker_amount`, `fee`) are int64 in the
+  source and stay `Int64` (USDC/outcome tokens at 6 decimals fit). JSON-list
+  columns (`outcomes`, `outcome_prices`, `clob_token_ids`) stay as the upstream
+  JSON string.
+- **Extraction is bounded.** `ops/scripts/becker-extract.sh <table>` streams
+  one table out of `data.tar.zst` (`zstd -dc | tar -x --wildcards`, macOS
+  AppleDouble `._*` members excluded) into the staging dir. Import, verify row
+  count against the raw parquet, then delete the raw table before extracting
+  the next.
+- **Gamma events (item 63).** `scry polymarket gamma-events` walks
+  `GET https://gamma-api.polymarket.com/events/keyset` (`limit=100`,
+  `after_cursor=<next_cursor>`) once with `closed=true` and once with
+  `closed=false`. Verified 2026-12-16: `/events?offset=` refuses offsets past
+  a cap (`422 offset too large, use /events/keyset`), page size is capped at
+  100, and pages are served gzip-only (an uncompressed request for 100 rows
+  returns `406`). Retry/backoff and pacing (default 2 req/s; exponential
+  backoff on 429/5xx/transport, max 6 attempts) live in
+  `scryer-fetch-polymarket`. One row per (event, member market):
+  `prediction_market.polymarket.event_market.v2`, dedup
+  `{event_id}:{market_id}`. Events with no markets emit no rows (counted in
+  the run summary). The store keeps the first-written row per key, so mutable
+  fields (`event_closed`, `market_closed`) are as of the first sweep that saw
+  the pair; membership and negRisk identifiers are the stable payload.
