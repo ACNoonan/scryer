@@ -685,7 +685,7 @@ pub mod v1 {
                 oracle_keys: vec![],
                 ..sample("EMPTY")
             };
-            let batch = to_record_batch(&[r.clone()]).expect("encode");
+            let batch = to_record_batch(&[r]).expect("encode");
             let recovered = from_record_batch(&batch).expect("decode");
             assert_eq!(recovered.len(), 1);
             assert!(recovered[0].oracle_keys.is_empty());
