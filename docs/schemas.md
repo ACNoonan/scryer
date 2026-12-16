@@ -3032,7 +3032,8 @@ matches UTC by inspection (Polymarket markets: latest `created_at` 22:25 UTC,
 `_fetched_at` 22:24–22:32). Timestamps are Arrow `Timestamp(Microsecond, "UTC")`
 unless noted. CLI: `scry import becker-<table> --input DIR_OR_FILE...`, which
 reads every `*.parquet` under a directory and skips macOS `._*` AppleDouble
-members. Extraction: `ops/scripts/becker-extract.sh <table>`.
+members. Extraction: `ops/scripts/becker-extract.sh <table>` (Polymarket fills:
+`CHUNK=K/N ops/scripts/becker-extract.sh polymarket/trades`, one slice at a time).
 
 **Upstream doc vs parquet, checked 2026-12-16** (upstream `docs/SCHEMAS.md` at
 HEAD vs the parquet files):
@@ -3052,7 +3053,7 @@ HEAD vs the parquet files):
 
 ## prediction_market.kalshi.market.v2
 
-**Status.** code-shipped 2026-12-16, data-pending. Wishlist 62.
+**Status.** code-shipped 2026-12-16 (phase 131), data-pending. Wishlist 62.
 
 **Path.** `prediction_market.kalshi/market/v2/year=Y/month=M.parquet`. Time key
 `created_time`, falling back to `upstream_fetched_at` when null.
@@ -3088,7 +3089,7 @@ tz-aware or naive (naive treated as UTC), or an ISO-8601 string.
 
 ## prediction_market.kalshi.trade.v2
 
-**Status.** code-shipped 2026-12-16, data-pending. Wishlist 62. Expected ~65M
+**Status.** code-shipped 2026-12-16 (phase 131), data-pending. Wishlist 62. Expected ~65M
 rows (Becker paper / 2602.19520: 64.7M).
 
 **Path.** `prediction_market.kalshi/trade/v2/year=Y/month=M/day=D.parquet`. Time
@@ -3109,8 +3110,8 @@ upstream_fetched_at  ts
 
 ## prediction_market.polymarket.market.v2
 
-**Status.** code-shipped 2026-12-16, data-pending. Wishlist 62. The raw table
-already staged holds 408,863 rows (41 files, ids unique).
+**Status.** done — phase 131 (2026-12-16). Wishlist 62. Canonical: 408,863
+rows (41 raw files, ids unique, 0 diffs vs raw), 65 monthly partitions, 104 MB.
 
 **Path.** `prediction_market.polymarket/market/v2/year=Y/month=M.parquet`. Time
 key `created_at`, falling back to `upstream_fetched_at` (40,439 rows have null
@@ -3138,8 +3139,10 @@ upstream_fetched_at  ts
 
 ## prediction_market.polymarket.order_filled.v2
 
-**Status.** code-shipped 2026-12-16, data-pending. Wishlist 62. Expected ~290M
-rows. One row per `OrderFilled` event from the CTF Exchange or NegRisk CTF
+**Status.** code-shipped 2026-12-16 (phase 131), data-pending. Wishlist 62.
+At least ~404.5M rows: raw file names are cumulative row offsets (10,000 rows
+per file, block order) and the downloaded prefix reaches 404,490,000. The
+~290M figure from 2602.19520 predates this snapshot. One row per `OrderFilled` event from the CTF Exchange or NegRisk CTF
 Exchange on Polygon.
 
 **Path.** `prediction_market.polymarket/order_filled/v2/year=Y/month=M/day=D.parquet`.
@@ -3176,7 +3179,7 @@ contract; check before relying on it).
 
 ## prediction_market.polymarket.block.v2
 
-**Status.** code-shipped 2026-12-16, data-pending. Wishlist 62.
+**Status.** code-shipped 2026-12-16 (phase 131), data-pending. Wishlist 62.
 
 **Path.** `prediction_market.polymarket/block/v2/year=Y/month=M/day=D.parquet`.
 Time key `timestamp`.

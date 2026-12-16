@@ -535,7 +535,7 @@ Add new decisions as short dated sections below this line. Keep old detail out o
   `ticker`; Kalshi trade `trade_id`; Polymarket market `id`; order fill
   `{transaction_hash}:{log_index}`; block `block_number`.
 - **Partitioning.** Trade tapes are daily (the default layout): Kalshi trades
-  by `created_time`, Polymarket fills by `block_timestamp`. ~65M and ~290M rows
+  by `created_time`, Polymarket fills by `block_timestamp`. ~65M and >=404.5M rows
   over ~4.5 years put the busiest days at a few hundred MiB, under the 500 MiB
   hourly trigger. Blocks are daily by block time. Reference tables (markets,
   Gamma event→market) are monthly by creation time, falling back to the
@@ -560,7 +560,12 @@ Add new decisions as short dated sections below this line. Keep old detail out o
   one table out of `data.tar.zst` (`zstd -dc | tar -x --wildcards`, macOS
   AppleDouble `._*` members excluded) into the staging dir. Import, verify row
   count against the raw parquet, then delete the raw table before extracting
-  the next.
+  the next. Polymarket fills must go in slices (`CHUNK=K/N`): raw file names
+  are cumulative row offsets in block order (10,000 rows each), and the
+  downloaded prefix alone reaches offset 404,490,000, so the table is at
+  least ~404.5M rows, ~48 GB raw and ~67 GB once imported (1.2 MB raw vs
+  1.66 MB imported per 10,000 rows, measured 2026-12-16). Whole-table
+  extraction would not fit beside its own output on this disk.
 - **Gamma events (item 63).** `scry polymarket gamma-events` walks
   `GET https://gamma-api.polymarket.com/events/keyset` (`limit=100`,
   `after_cursor=<next_cursor>`) once with `closed=true` and once with
