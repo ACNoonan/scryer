@@ -17,7 +17,9 @@
 //! most one per `min_interval` (default 500 ms, i.e. 2 req/s), and 429,
 //! 5xx, transport errors and undecodable bodies are retried with
 //! exponential backoff (1 s doubling to 60 s, `Retry-After` honoured,
-//! 6 attempts total). Other 4xx are permanent.
+//! 8 attempts total, ~2 min of backoff). Other 4xx are permanent.
+//! A sweep can resume from the `after_cursor` printed in a failed
+//! request's URL.
 
 use std::time::{Duration, Instant};
 
@@ -71,7 +73,7 @@ impl Default for GammaConfig {
             base_url: DEFAULT_BASE_URL.to_string(),
             page_limit: 100,
             min_interval: Duration::from_millis(500),
-            max_attempts: 6,
+            max_attempts: 8,
             backoff_initial: Duration::from_secs(1),
             backoff_max: Duration::from_secs(60),
             request_timeout: Duration::from_secs(60),
@@ -253,7 +255,11 @@ pub fn parse_time_us(s: &str) -> Option<i64> {
     if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) {
         return Some(dt.timestamp_micros());
     }
-    for fmt in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f%#z"] {
+    for fmt in [
+        "%Y-%m-%dT%H:%M:%S%.f",
+        "%Y-%m-%d %H:%M:%S%.f",
+        "%Y-%m-%d %H:%M:%S%.f%#z",
+    ] {
         if let Ok(n) = chrono::NaiveDateTime::parse_from_str(s, fmt) {
             return Some(n.and_utc().timestamp_micros());
         }
@@ -304,8 +310,8 @@ pub fn rows_from_event(ev: &Value, fetched_at: i64, stats: &mut SweepStats) -> V
     let mut unparsed = 0u64;
     let event_start = get_time(ev, "startDate", &mut unparsed);
     let event_end = get_time(ev, "endDate", &mut unparsed);
-    let event_created =
-        get_time(ev, "createdAt", &mut unparsed).or_else(|| get_time(ev, "creationDate", &mut unparsed));
+    let event_created = get_time(ev, "createdAt", &mut unparsed)
+        .or_else(|| get_time(ev, "creationDate", &mut unparsed));
     let mut out = Vec::with_capacity(markets.len());
     for m in markets {
         let Some(market_id) = get_str(m, "id") else {
@@ -345,11 +351,13 @@ pub fn rows_from_event(ev: &Value, fetched_at: i64, stats: &mut SweepStats) -> V
     out
 }
 
-/// Walk every keyset page for one `closed` value. `on_rows` receives each
+/// Walk every keyset page for one `closed` value, starting after
+/// `start_cursor` when resuming. `on_rows` receives each
 /// page's rows; it returns an error to abort the sweep.
 pub async fn sweep<F, E>(
     client: &mut GammaClient,
     closed: bool,
+    start_cursor: Option<String>,
     fetched_at: i64,
     stats: &mut SweepStats,
     mut on_rows: F,
@@ -358,7 +366,7 @@ where
     F: FnMut(Vec<Row>, &SweepStats) -> Result<(), E>,
     E: From<GammaError>,
 {
-    let mut cursor: Option<String> = None;
+    let mut cursor: Option<String> = start_cursor;
     let mut seen = std::collections::HashSet::new();
     loop {
         let page = client.keyset_page(closed, cursor.as_deref()).await?;
@@ -464,10 +472,19 @@ mod tests {
 
     #[test]
     fn time_formats() {
-        assert_eq!(parse_time_us("2021-12-04T00:00:00Z"), Some(1_638_576_000_000_000));
+        assert_eq!(
+            parse_time_us("2021-12-04T00:00:00Z"),
+            Some(1_638_576_000_000_000)
+        );
         assert_eq!(parse_time_us("2021-12-04"), Some(1_638_576_000_000_000));
-        assert_eq!(parse_time_us("2026-12-16T18:33:41.591233Z"), Some(1_797_446_021_591_233));
-        assert_eq!(parse_time_us("2021-12-04 00:00:00+00"), Some(1_638_576_000_000_000));
+        assert_eq!(
+            parse_time_us("2026-12-16T18:33:41.591233Z"),
+            Some(1_797_446_021_591_233)
+        );
+        assert_eq!(
+            parse_time_us("2021-12-04 00:00:00+00"),
+            Some(1_638_576_000_000_000)
+        );
         assert_eq!(parse_time_us("garbage"), None);
     }
 

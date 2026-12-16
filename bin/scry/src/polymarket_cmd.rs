@@ -34,6 +34,10 @@ pub struct GammaEventsArgs {
     /// Stop after this many pages per `closed` value (smoke tests).
     #[arg(long)]
     max_pages: Option<u64>,
+    /// Resume a failed sweep from this keyset cursor (the `after_cursor`
+    /// value in the failing URL). Requires `--closed true` or `false`.
+    #[arg(long)]
+    after_cursor: Option<String>,
     #[arg(long, default_value = scryer_fetch_polymarket::DEFAULT_BASE_URL)]
     base_url: String,
     #[arg(long, env = "SCRYER_DATASET", default_value_os_t = crate::dataset_default::default_dataset_root())]
@@ -58,6 +62,9 @@ pub async fn run_gamma_events(a: GammaEventsArgs) -> Result<()> {
         min_interval: std::time::Duration::from_millis(a.min_interval_ms),
         ..GammaConfig::default()
     };
+    if a.after_cursor.is_some() && matches!(a.closed, ClosedFilter::Both) {
+        anyhow::bail!("--after-cursor needs --closed true or --closed false");
+    }
     let mut client = GammaClient::new(cfg)?;
     let ds = Dataset::new(&a.dataset);
     let fetched_at = chrono::Utc::now().timestamp();
@@ -84,26 +91,42 @@ pub async fn run_gamma_events(a: GammaEventsArgs) -> Result<()> {
             buf.clear();
             Ok(())
         };
-        let res = sweep(&mut client, closed, fetched_at, &mut stats, |rows, st| {
-            buf.extend(rows);
-            if buf.len() >= a.flush_rows {
-                write(&mut buf).map_err(StopOrErr::Err)?;
-            }
-            if st.pages % 100 == 0 {
-                tracing::info!(closed, pages = st.pages, events = st.events, rows = st.rows, "gamma sweep");
-            }
-            match a.max_pages {
-                Some(m) if st.pages >= m => Err(StopOrErr::Stop),
-                _ => Ok(()),
-            }
-        })
+        let res = sweep(
+            &mut client,
+            closed,
+            a.after_cursor.clone(),
+            fetched_at,
+            &mut stats,
+            |rows, st| {
+                buf.extend(rows);
+                if buf.len() >= a.flush_rows {
+                    write(&mut buf).map_err(StopOrErr::Err)?;
+                }
+                if st.pages % 100 == 0 {
+                    tracing::info!(
+                        closed,
+                        pages = st.pages,
+                        events = st.events,
+                        rows = st.rows,
+                        "gamma sweep"
+                    );
+                }
+                match a.max_pages {
+                    Some(m) if st.pages >= m => Err(StopOrErr::Stop),
+                    _ => Ok(()),
+                }
+            },
+        )
         .await;
         match res {
             Ok(()) | Err(StopOrErr::Stop) => {}
             Err(StopOrErr::Err(e)) => {
                 // Keep what was fetched before failing.
                 write(&mut buf)?;
-                return Err(e.context(format!("gamma sweep closed={closed} after {} pages", stats.pages)));
+                return Err(e.context(format!(
+                    "gamma sweep closed={closed} after {} pages",
+                    stats.pages
+                )));
             }
         }
         write(&mut buf)?;
