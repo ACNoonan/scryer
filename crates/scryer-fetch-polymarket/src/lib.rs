@@ -286,7 +286,7 @@ fn get_time(v: &Value, k: &str, unparsed: &mut u64) -> Option<i64> {
 }
 
 /// Counters for one sweep.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct SweepStats {
     pub pages: u64,
     pub events: u64,
@@ -294,6 +294,9 @@ pub struct SweepStats {
     pub markets_without_id: u64,
     pub rows: u64,
     pub unparsed_times: u64,
+    /// Cursor of the page just processed (`None` on the first page).
+    /// Pass to `--after-cursor` to resume after an interruption.
+    pub cursor: Option<String>,
 }
 
 /// Flatten one Gamma event object into (event, market) rows.
@@ -371,6 +374,7 @@ where
     loop {
         let page = client.keyset_page(closed, cursor.as_deref()).await?;
         stats.pages += 1;
+        stats.cursor.clone_from(&cursor);
         let mut rows = Vec::new();
         for ev in &page.events {
             rows.extend(rows_from_event(ev, fetched_at, stats));

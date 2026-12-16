@@ -101,6 +101,14 @@ pub async fn run_gamma_events(a: GammaEventsArgs) -> Result<()> {
                 buf.extend(rows);
                 if buf.len() >= a.flush_rows {
                     write(&mut buf).map_err(StopOrErr::Err)?;
+                    // Every page before this one is now on disk; resuming
+                    // here refetches only this page (dedup absorbs it).
+                    tracing::info!(
+                        closed,
+                        pages = st.pages,
+                        resume_after_cursor = st.cursor.as_deref().unwrap_or(""),
+                        "gamma flushed"
+                    );
                 }
                 if st.pages % 100 == 0 {
                     tracing::info!(
