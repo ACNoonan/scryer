@@ -71,6 +71,7 @@ pub mod oracle_context;
 pub mod oracle_pyth_lazer_tape;
 pub mod oracle_soothsayer_v6_band_tape;
 pub mod pool_snapshot;
+pub mod prediction_market;
 pub mod pyth;
 pub mod pyth_poster_post;
 pub mod pyth_poster_tx;

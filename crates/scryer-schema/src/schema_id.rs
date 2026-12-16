@@ -33,6 +33,9 @@ pub enum Domain {
     TradfiDeriv,
     Volatility,
     Internal,
+    /// Kalshi / Polymarket binary-contract markets. Added 2026-12-16
+    /// ("Prediction-Market Data" methodology entry).
+    PredictionMarket,
 }
 
 impl Domain {
@@ -48,6 +51,7 @@ impl Domain {
         Domain::TradfiDeriv,
         Domain::Volatility,
         Domain::Internal,
+        Domain::PredictionMarket,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -63,6 +67,7 @@ impl Domain {
             Domain::TradfiDeriv => "tradfi_deriv",
             Domain::Volatility => "volatility",
             Domain::Internal => "internal",
+            Domain::PredictionMarket => "prediction_market",
         }
     }
 
@@ -235,6 +240,12 @@ pub const KNOWN_V2_SCHEMAS: &[SchemaId] = &[
     SchemaId::new_static(Domain::Cex, "aggregate", "stock_perp_bbo", 2),
     SchemaId::new_static(Domain::Solana, "jupiter", "route_quote", 2),
     SchemaId::new_static(Domain::Solana, "jito", "bundle_tape", 2),
+    SchemaId::new_static(Domain::PredictionMarket, "kalshi", "market", 2),
+    SchemaId::new_static(Domain::PredictionMarket, "kalshi", "trade", 2),
+    SchemaId::new_static(Domain::PredictionMarket, "polymarket", "market", 2),
+    SchemaId::new_static(Domain::PredictionMarket, "polymarket", "order_filled", 2),
+    SchemaId::new_static(Domain::PredictionMarket, "polymarket", "block", 2),
+    SchemaId::new_static(Domain::PredictionMarket, "polymarket", "event_market", 2),
 ];
 
 #[cfg(test)]

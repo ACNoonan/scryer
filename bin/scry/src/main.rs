@@ -18,6 +18,7 @@ use clap::{Parser, Subcommand};
 
 mod analytics_cmd;
 mod backed_cmd;
+mod becker_import_cmd;
 mod cboe_cmd;
 mod cex_funding_cmd;
 mod cex_stock_perp_cmd;
@@ -51,6 +52,7 @@ mod marginfi_liquidations_cmd;
 mod marginfi_reserves_cmd;
 mod nasdaq_intraday_cmd;
 mod oracle_context_cmd;
+mod polymarket_cmd;
 mod pool_snapshots_cmd;
 mod priority_fees_cmd;
 mod pyth_backfill_cmd;
@@ -122,6 +124,9 @@ enum Command {
     /// Arbitrum) + Spark (Ethereum) via `eth_getLogs`. Writes to
     /// dataset/evm/liquidations/v1/chain={X}/year=Y/month=M/day=D.parquet.
     Evm(EvmCmd),
+    /// Polymarket public APIs. `gamma-events` sweeps Gamma `/events/keyset`
+    /// into `prediction_market.polymarket.event_market.v2`.
+    Polymarket(PolymarketCmd),
     /// Databento Historical API — CME futures 1-minute OHLCV bars.
     /// Pay-as-you-go against the operator's $125 signup credit.
     Databento(DatabentoCmd),
@@ -237,6 +242,18 @@ enum ImportTarget {
     NasdaqHalts(import_cmd::NasdaqHaltsArgs),
     /// Import kraken_funding.v1 funding-rate parquet(s) (soothsayer/data/raw/kraken_funding_*.parquet).
     KrakenFunding(import_cmd::KrakenFundingArgs),
+    /// Becker snapshot `data/kalshi/markets/` → `prediction_market.kalshi.market.v2`.
+    BeckerKalshiMarkets(becker_import_cmd::BeckerArgs),
+    /// Becker snapshot `data/kalshi/trades/` → `prediction_market.kalshi.trade.v2`.
+    BeckerKalshiTrades(becker_import_cmd::BeckerArgs),
+    /// Becker snapshot `data/polymarket/markets/` → `prediction_market.polymarket.market.v2`.
+    BeckerPolymarketMarkets(becker_import_cmd::BeckerArgs),
+    /// Becker snapshot `data/polymarket/blocks/` → `prediction_market.polymarket.block.v2`.
+    /// Run before `becker-polymarket-trades`.
+    BeckerPolymarketBlocks(becker_import_cmd::BeckerArgs),
+    /// Becker snapshot `data/polymarket/trades/` → `prediction_market.polymarket.order_filled.v2`,
+    /// joined to the imported block table for time.
+    BeckerPolymarketTrades(becker_import_cmd::BeckerTradesArgs),
 }
 
 #[derive(Parser, Debug)]
@@ -324,6 +341,18 @@ enum BackedTarget {
     /// Schedule via launchd at the desired cadence (typical: 60s
     /// during US market hours).
     NavStrikes(backed_cmd::NavStrikesArgs),
+}
+
+#[derive(Parser, Debug)]
+struct PolymarketCmd {
+    #[command(subcommand)]
+    target: PolymarketTarget,
+}
+
+#[derive(Subcommand, Debug)]
+enum PolymarketTarget {
+    /// One sweep of Gamma events (closed + open) → event→market mapping.
+    GammaEvents(polymarket_cmd::GammaEventsArgs),
 }
 
 #[derive(Parser, Debug)]
@@ -780,6 +809,17 @@ async fn main() -> Result<()> {
             ImportTarget::Backed(a) => import_cmd::run_backed(a).await,
             ImportTarget::NasdaqHalts(a) => import_cmd::run_nasdaq_halts(a).await,
             ImportTarget::KrakenFunding(a) => import_cmd::run_kraken_funding(a).await,
+            ImportTarget::BeckerKalshiMarkets(a) => becker_import_cmd::run_kalshi_markets(a).await,
+            ImportTarget::BeckerKalshiTrades(a) => becker_import_cmd::run_kalshi_trades(a).await,
+            ImportTarget::BeckerPolymarketMarkets(a) => {
+                becker_import_cmd::run_polymarket_markets(a).await
+            }
+            ImportTarget::BeckerPolymarketBlocks(a) => {
+                becker_import_cmd::run_polymarket_blocks(a).await
+            }
+            ImportTarget::BeckerPolymarketTrades(a) => {
+                becker_import_cmd::run_polymarket_trades(a).await
+            }
         },
         Command::Solana(c) => match c.target {
             SolanaTarget::Swaps(a) => solana_cmd::run_swaps(a).await,
@@ -868,6 +908,9 @@ async fn main() -> Result<()> {
         },
         Command::Backed(c) => match c.target {
             BackedTarget::NavStrikes(a) => backed_cmd::run_nav_strikes(a).await,
+        },
+        Command::Polymarket(c) => match c.target {
+            PolymarketTarget::GammaEvents(a) => polymarket_cmd::run_gamma_events(a).await,
         },
         Command::Evm(c) => match c.target {
             EvmTarget::Liquidations(a) => evm_cmd::run_liquidations(a).await,

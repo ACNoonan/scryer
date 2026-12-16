@@ -32,6 +32,7 @@
 
 pub mod error;
 pub mod import;
+pub mod import_becker;
 mod partition;
 pub mod schema;
 
@@ -172,6 +173,12 @@ pub mod venue {
     /// unreadable to DuckDB. See the "High-Volume Tape Partition
     /// Granularity — 2026-08-03" methodology entry.
     pub const SOLANA_JITO: &str = "solana.jito";
+    /// Kalshi markets and trades (domain `prediction_market`). See the
+    /// "Prediction-Market Data — 2026-12-16" methodology entry.
+    pub const PREDICTION_MARKET_KALSHI: &str = "prediction_market.kalshi";
+    /// Polymarket markets, OrderFilled fills, block times and Gamma
+    /// event→market mapping (domain `prediction_market`).
+    pub const PREDICTION_MARKET_POLYMARKET: &str = "prediction_market.polymarket";
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

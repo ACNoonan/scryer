@@ -6670,6 +6670,7 @@ name = "scry-bin"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arrow-array 55.2.0",
  "base64 0.22.1",
  "chrono",
  "chrono-tz",
@@ -6687,6 +6688,7 @@ dependencies = [
  "scryer-fetch-evm",
  "scryer-fetch-fred",
  "scryer-fetch-jito",
+ "scryer-fetch-polymarket",
  "scryer-fetch-pyth",
  "scryer-fetch-pyth-lazer",
  "scryer-fetch-pyth-poster",
@@ -6853,6 +6855,20 @@ dependencies = [
 
 [[package]]
 name = "scryer-fetch-jito"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "reqwest 0.12.28",
+ "scryer-schema",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "scryer-fetch-polymarket"
 version = "0.1.0"
 dependencies = [
  "chrono",

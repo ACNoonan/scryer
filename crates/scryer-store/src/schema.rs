@@ -32,7 +32,7 @@ use scryer_schema::{
     kamino_scope, kraken_funding, loopscale_loan, loopscale_loan_collateral, mango_v4_liquidation,
     mango_v4_oracle_config, marginfi_liquidation, marginfi_reserve, nasdaq_halts,
     nasdaq_halts_intraday, oracle_chainlink_feeds_round, oracle_context, oracle_pyth_lazer_tape, oracle_soothsayer_v6_band_tape,
-    pool_snapshot, pyth, pyth_poster_post, pyth_poster_tx, pyth_publisher, raydium_pool_metadata,
+    pool_snapshot, prediction_market, pyth, pyth_poster_post, pyth_poster_tx, pyth_publisher, raydium_pool_metadata,
     redstone, single_stock_iv, solana_priority_fees, swap, trade, v5_tape, validator_client,
     workflow_run, workflow_run_summary, xstock_holders, yahoo, yahoo_corp_actions, FromArrowError,
 };
@@ -1592,3 +1592,69 @@ impl DatasetSchema for oracle_soothsayer_v6_band_tape::v2::Row {
         oracle_soothsayer_v6_band_tape::v2::from_record_batch(batch)
     }
 }
+
+// ---------------------------------------------------------------------
+// prediction_market.* (2026-12-16). Venues: `venue::PREDICTION_MARKET_*`.
+// Trade tapes and blocks are daily; reference tables are monthly.
+// ---------------------------------------------------------------------
+
+macro_rules! pm_schema {
+    ($ty:ty, $module:ident, $data_type:literal, $gran:expr) => {
+        impl DatasetSchema for $ty {
+            const DATA_TYPE: &'static str = $data_type;
+            const SCHEMA_MAJOR: u32 = 2;
+            const PARTITION_KEY_PREFIX: Option<&'static str> = None;
+            const PARTITION_GRANULARITY: PartitionGranularity = $gran;
+
+            fn ts_unix_seconds(&self) -> i64 {
+                self.partition_secs()
+            }
+            fn dedup_key(&self) -> String {
+                self.dedup_key()
+            }
+            fn to_record_batch(rows: &[Self]) -> Result<RecordBatch, ArrowError> {
+                prediction_market::$module::v2::to_record_batch(rows)
+            }
+            fn from_record_batch(batch: &RecordBatch) -> Result<Vec<Self>, FromArrowError> {
+                prediction_market::$module::v2::from_record_batch(batch)
+            }
+        }
+    };
+}
+
+pm_schema!(
+    prediction_market::kalshi_market::v2::Row,
+    kalshi_market,
+    "market",
+    PartitionGranularity::Monthly
+);
+pm_schema!(
+    prediction_market::kalshi_trade::v2::Row,
+    kalshi_trade,
+    "trade",
+    PartitionGranularity::Daily
+);
+pm_schema!(
+    prediction_market::polymarket_market::v2::Row,
+    polymarket_market,
+    "market",
+    PartitionGranularity::Monthly
+);
+pm_schema!(
+    prediction_market::polymarket_order_filled::v2::Row,
+    polymarket_order_filled,
+    "order_filled",
+    PartitionGranularity::Daily
+);
+pm_schema!(
+    prediction_market::polymarket_block::v2::Row,
+    polymarket_block,
+    "block",
+    PartitionGranularity::Daily
+);
+pm_schema!(
+    prediction_market::polymarket_event_market::v2::Row,
+    polymarket_event_market,
+    "event_market",
+    PartitionGranularity::Monthly
+);
