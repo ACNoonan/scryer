@@ -3201,12 +3201,14 @@ import).
 
 ## prediction_market.polymarket.event_market.v2
 
-**Status.** code-shipped 2026-12-16 (see phase log for data). Wishlist 63.
+**Status.** code-shipped 2026-12-16 (phase 132); canonical rows landed, closed-event pass
+still completing. Wishlist 63. Resume an interrupted pass with `--after-cursor` (each
+flush logs `resume_after_cursor`).
 
 **Source.** `GET https://gamma-api.polymarket.com/events/keyset?limit=100&closed={true|false}[&after_cursor=…]`,
 public, gzip-only responses. `_source = gamma:events_keyset`. `_fetched_at` =
 sweep start (unix seconds). Fetcher: `scryer-fetch-polymarket::gamma`. CLI:
-`scry polymarket gamma-events [--closed true|false|both]`.
+`scry polymarket gamma-events [--closed true|false|both] [--after-cursor C]`.
 
 **Path.** `prediction_market.polymarket/event_market/v2/year=Y/month=M.parquet`.
 Time key `event_created_at`, falling back to `event_start_date`, then the
